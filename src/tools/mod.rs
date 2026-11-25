@@ -15,14 +15,13 @@ impl Dispatcher {
 	pub async fn dispatch(&mut self, function_name: &str, arguments: &str) -> Result<String, String> {
 		match function_name {
 			"read" => {
-				match serde_json::from_str::<ReadArgs>(arguments) {
-					Ok(args) => {
-						FileTool::read(args)
-					},
-					Err(err) => {
-						Err(err.to_string())
-					},
+				// Here we try and parse more than one file read request...
+				let mut res = "".to_string();
+				for read_args in serde_json::Deserializer::from_str(arguments).into_iter::<ReadArgs>() {
+					let read_args = read_args.map_err( |e| "read_args err ".to_owned() + &e.to_string() )?;
+					res += &FileTool::read(read_args)?;
 				}
+				Ok(res)
 			},
 			"edit" => {
 				match serde_json::from_str::<EditArgs>(arguments) {
@@ -35,25 +34,14 @@ impl Dispatcher {
 				}
 			},
 			"write" => {
-				match serde_json::from_str::<WriteArgs>(arguments) {
-					Ok(args) => {
-						FileTool::write(args)
-					},
-					Err(err) => {
-						// Here we try and parse more than one file write request...
-						let res = "";
-						for write_args in serde_json::Deserializer::from_str(arguments).into_iter::<WriteArgs>() {
-							let write_args = write_args.map_err( |e| e.to_string() )?;
-							let args_string = serde_json::to_string(&write_args).map_err( |e| e.to_string() )?;
-							let res = res.to_owned() + &FileTool::write(write_args)?;
-						}
-						if res == "" {
-							Err(err.to_string())
-						} else {
-							Ok(res.to_string())
-						}
-					},
+				// Here we try and parse more than one file write request...
+				let mut res = "".to_string();
+				for write_args in serde_json::Deserializer::from_str(arguments).into_iter::<WriteArgs>() {
+					let write_args = write_args.map_err( |e| e.to_string() )?;
+					let args_string = serde_json::to_string(&write_args).map_err( |e| e.to_string() )?;
+					res += &FileTool::write(write_args)?;
 				}
+				Ok(res)
 			},
 			"execute" => {
 				match serde_json::from_str::<ExecuteArgs>(arguments) {

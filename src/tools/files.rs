@@ -2,11 +2,11 @@
 #![allow(unused_imports)]
 
 use std::io;
-use serde_derive::{Deserialize};
+use serde_derive::{Deserialize, Serialize};
 use crate::helpers::{self, EditReplacementLine};
 use std::fs;
 
-#[derive(Deserialize)]
+#[derive(Deserialize,Serialize)]
 pub struct WriteArgs {
 	pub path: String,
 	pub content: String,
