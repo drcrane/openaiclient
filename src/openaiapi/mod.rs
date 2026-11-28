@@ -373,11 +373,11 @@ impl ChatContext {
 		}
 	}
 
-	pub fn get_tool_call(&self, tool_call_id: &str) -> Result<&ToolCall, ChatError> {
-		let messages = &self.chat.as_ref().ok_or(ChatError::new(ChatErrorKind::ChatContainsNoMessages, "No Messages"))?.messages;
-		for message in messages {
-			if let Some(tool_calls) = &message.tool_calls {
-				for tool_call in tool_calls {
+	pub fn get_tool_call_mut(&mut self, tool_call_id: &str) -> Result<&mut ToolCall, ChatError> {
+		let messages = &mut self.chat.as_mut().ok_or(ChatError::new(ChatErrorKind::ChatContainsNoMessages, "No Messages"))?.messages;
+		for message in messages.iter_mut() {
+			if let Some(tool_calls) = &mut message.tool_calls {
+				for tool_call in tool_calls.iter_mut() {
 					if tool_call.id == tool_call_id {
 						return Ok(tool_call);
 					}
@@ -472,7 +472,7 @@ impl ChatContext {
 			//.timeout(Duration::from_secs(60 * 10))
 			.build()?;
 		let authorization = format!("Bearer {}", self.api_key);
-		let req = client
+		let resp = client
 			.post(url)
 			.header("api-key", &self.api_key)
 			.header(CONTENT_TYPE, "application/json")
@@ -480,7 +480,12 @@ impl ChatContext {
 			.body(serialised)
 			.send()
 			.await?;
-		let mut stream = req.bytes_stream();
+		// Print headers from server response
+		println!("Status: {}", resp.status());
+		for (name, value) in resp.headers() {
+			println!("{}: {:?}", name, value);
+		}
+		let mut stream = resp.bytes_stream();
 		let mut buffer = BytesMut::new();
 		let mut body = String::with_capacity(4096);
 		let mut ctr = 0;
@@ -573,6 +578,9 @@ impl ChatContext {
 		//if self.write_req_resp {
 		//	fs::write("last_response.json", &body)?;
 		//}
+		// Print the response from the server
+		let text = std::str::from_utf8(&buffer)?;
+		println!("{}", &text);
 		// Check if this looks like a streaming response by checking for SSE format
 		let response_message = if body.contains("data: ") && body.contains("[DONE]") {
 			// This appears to be a streaming response, parse it accordingly
@@ -593,6 +601,7 @@ impl ChatContext {
 		let mut reasoning_response = String::new();
 		let mut tool_calls = Vec::new();
 
+		let mut tool_call_index: i64 = 0;
 		let mut tool_call_id = String::new();
 		let mut tool_call_type = String::new();
 		let mut tool_call_function_name = String::new();
@@ -635,6 +644,18 @@ impl ChatContext {
 									if let Some(tool_calls_array) = delta.get("tool_calls") {
 										if let Some(array) = tool_calls_array.as_array() {
 											for tool_call_value in array {
+												if let Some(index) = tool_call_value.get("index").and_then(serde_json::Value::as_number) {
+													let current_tool_call_index = index.as_i64().ok_or("Could not decode index from tool call")?;
+													if (current_tool_call_index != tool_call_index) {
+														let tool_call: ToolCall = ToolCall{ id: tool_call_id, tool_type: tool_call_type, function: FunctionCall { name: tool_call_function_name, arguments: tool_call_function_arguments } };
+														tool_calls.push(tool_call);
+														tool_call_index = current_tool_call_index;
+														tool_call_id = String::new();
+														tool_call_type = String::new();
+														tool_call_function_name = String::new();
+														tool_call_function_arguments = String::new();
+													}
+												}
 												if let Some(id) = tool_call_value.get("id").and_then(serde_json::Value::as_str) {
 													tool_call_id = id.to_string();
 												}
@@ -688,10 +709,6 @@ impl ChatContext {
 		if !tool_call_id.is_empty() || !tool_call_function_name.is_empty() {
 			let tool_call: ToolCall = ToolCall{ id: tool_call_id, tool_type: tool_call_type, function: FunctionCall { name: tool_call_function_name, arguments: tool_call_function_arguments } };
 			tool_calls.push(tool_call);
-		}
-
-		if tool_calls.len() > 1 {
-			panic!("Tool calls cannot be more than one!");
 		}
 		Ok(Message{ role: "assistant".to_string(), content: if full_response.len() > 0 { Some(MessageContent::Simple(full_response)) } else { None }, reasoning_content: if reasoning_response.len() > 0 { Some(reasoning_response) } else { None }, tool_calls: if !tool_calls.is_empty() { Some(tool_calls) } else { None }, name: None, tool_call_id: None })
 	}

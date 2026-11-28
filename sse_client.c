@@ -32,7 +32,7 @@ typedef struct {
 
 static size_t header_cb(char * buffer, size_t size, size_t nitems, void * userdata) {
 	size_t len = nitems * size;
-	fprintf(stdout, "%.*s\n", (int)len, buffer);
+	fprintf(stdout, "%.*s", (int)len, buffer);
 	return len;
 }
 

@@ -14,6 +14,8 @@ use std::string;
 use std::collections::HashMap;
 use thiserror::Error;
 use ignore::gitignore::GitignoreBuilder;
+use serde_json::Value;
+use std::error::Error as StdError;
 
 #[derive(Debug, Error)]
 pub enum HelperError {
@@ -627,5 +629,131 @@ pub fn write_file(path: &str, content: &str) -> Result<WriteSuccess, String> {
 	Ok(WriteSuccess {
 		bytes: bytes_to_write.len(),
 	})
+}
+
+/// Converts a sequence of concatenated JSON objects into a valid JSON array.
+///
+/// Example input:
+///
+/// {"name":"jeff","value":"}{hello"}{"name":"robin","value":"goodbye}{"}
+///
+/// Example output:
+///
+/// [{"name":"jeff","value":"}{hello"},{"name":"robin","value":"goodbye}{"}]
+///
+/// This implementation:
+/// - handles escaped quotes inside strings,
+/// - handles escaped backslashes,
+/// - handles nested objects,
+/// - ignores braces inside JSON strings,
+/// - optionally tolerates top-level commas and brackets,
+/// - validates each extracted object using serde_json.
+pub fn concatenated_objects_to_json_array(input: &str) -> Result<String, Box<dyn StdError>> {
+	let mut objects: Vec<&str> = Vec::new();
+
+	// Current brace nesting depth. 0 means we are between objects.
+	let mut depth: usize = 0;
+
+	// Whether we are currently inside a JSON string.
+	let mut in_string = false;
+
+	// Whether the previous character inside a string was a backslash.
+	let mut escape = false;
+
+	// Byte index where the current top-level object started.
+	let mut start: Option<usize> = None;
+
+	for (idx, ch) in input.char_indices() {
+		// Between top-level objects.
+		if depth == 0 {
+			match ch {
+				'{' => {
+					depth = 1;
+					in_string = false;
+					escape = false;
+					start = Some(idx);
+				}
+
+				// Tolerate separators/wrappers commonly seen in malformed input:
+				//   {"a":1},{"b":2}
+				//   [{"a":1},{"b":2}]
+				',' | '[' | ']' => {}
+
+				c if c.is_whitespace() => {}
+
+				_ => {
+					return Err(format!(
+						"unexpected character {:?} at byte offset {} outside JSON object",
+						ch, idx
+					)
+					.into());
+				}
+			}
+
+			continue;
+		}
+
+		// Inside the current object.
+		if in_string {
+			if escape {
+				// This character is escaped by the previous backslash.
+				escape = false;
+			} else if ch == '\\' {
+				escape = true;
+			} else if ch == '"' {
+				in_string = false;
+			}
+
+			continue;
+		}
+
+		// Outside strings, structural characters matter.
+		match ch {
+			'"' => {
+				in_string = true;
+			}
+			'{' => {
+				depth += 1;
+			}
+			'}' => {
+				depth -= 1;
+
+				if depth == 0 {
+					let start_idx = match start.take() {
+						Some(s) => s,
+						None => {
+							return Err(
+								"internal error: object ended without a recorded start".into()
+							)
+						}
+					};
+
+					let end = idx + ch.len_utf8();
+					let object_text = &input[start_idx..end];
+
+					// Validate that the extracted slice is really a JSON object.
+					// If you trust the input and want maximum speed, you can remove
+					// this validation step.
+					let parsed: Value = serde_json::from_str(object_text)?;
+					if !matches!(parsed, Value::Object(_)) {
+						return Err(format!(
+							"value starting at byte offset {} is not a JSON object",
+							start_idx
+						)
+						.into());
+					}
+
+					objects.push(object_text);
+				}
+			}
+			_ => {}
+		}
+	}
+
+	if depth != 0 {
+		return Err("unterminated JSON object".into());
+	}
+
+	Ok(format!("[{}]", objects.join(",")))
 }
 
