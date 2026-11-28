@@ -115,7 +115,7 @@ impl Message {
 		}
 		if let Some(tool_calls) = self.tool_calls.as_ref() {
 			for tool_call in tool_calls.iter() {
-				result.push_str(&format!("```{}\n{}\n```", &tool_call.function.name, &tool_call.function.arguments));
+				result.push_str(&format!("```{}\n{}\n```\n", &tool_call.function.name, &tool_call.function.arguments));
 			}
 		}
 		result
@@ -571,10 +571,10 @@ impl ChatContext {
 				// just add the new line back again!
 				body.push_str("\n");
 			}
-			if (colour != 0) {
-				colour = 0;
-				print!("\x1b[39m");
-			}
+		}
+		if (colour != 0) {
+			colour = 0;
+			print!("\x1b[39m");
 		}
 		println!();
 		println!("Received {}", buffer.len());

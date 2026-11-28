@@ -18,14 +18,8 @@ impl Dispatcher {
 				// Here we try and parse more than one file read request...
 				let mut res = "".to_string();
 				let arguments = arguments.trim_start();
-
-				let args: Vec<ReadArgs> = if arguments.starts_with('[') {
-					serde_json::from_str(arguments).map_err( |e| "read_args err[] ".to_owned() + &e.to_string() )?
-				} else {
-					serde_json::Deserializer::from_str(arguments).into_iter::<ReadArgs>().collect::<Result<Vec<_>, _>>().map_err( |e| "read_args err{} ".to_owned() + &e.to_string() )?
-				};
-				for read_args in args { //serde_json::Deserializer::from_str(arguments).into_iter::<ReadArgs>() {
-					//let read_args = read_args.map_err( |e| "read_args err ".to_owned() + &e.to_string() )?;
+				for read_args in serde_json::Deserializer::from_str(arguments).into_iter::<ReadArgs>() {
+					let read_args = read_args.map_err( |e| e.to_string() )?;
 					res += &FileTool::read(read_args)?;
 				}
 				Ok(res)
