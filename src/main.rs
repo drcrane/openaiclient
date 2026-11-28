@@ -234,44 +234,46 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 					// there is no name and the message to be appended is empty
 					// we should execute the tool
 					let mut dispatcher = tools::Dispatcher{ };
-					let last_tool_call_id = ctx.get_last_pending_tool_call_id()?;
-					let tool_call_id = if let Some(tool_call_id) = last_tool_call_id {
-						tool_call_id
-					} else {
-						return Err(Into::<Box<dyn std::error::Error>>::into(std::io::Error::new(std::io::ErrorKind::Other, "Error with processing tool call")));
-					};
-					let tool_call: &mut openaiapi::ToolCall = ctx.get_tool_call_mut(&tool_call_id)?;
-					println!("tool call id {} tool name {}", tool_call.id, tool_call.function.name);
-					let tool_function_name = tool_call.function.name.clone();
-					// This is a way to modify the ToolCall in the chat, is it not actually
-					// necessary but I want to keep it because it is interesting.
-					let stream_or_malformed = tool_call.function.arguments.chars().nth(0);
-					if let Some(ch) = stream_or_malformed {
-						if (ch == '[') {
-							println!("found a [");
-						} else {
-							println!("found something else");
-							// use the helper to convert this malformed request into an array of
-							// objects... or at least try.
-							let json_array = helpers::concatenated_objects_to_json_array(&tool_call.function.arguments)?;
-							println!("{}", &json_array);
-							//tool_call.function.arguments = json_array;
+					while let Some(tool_call_id) = ctx.get_last_pending_tool_call_id()? {
+						//let last_tool_call_id = ctx.get_last_pending_tool_call_id()?;
+						//let tool_call_id = if let Some(tool_call_id) = last_tool_call_id {
+						//	tool_call_id
+						//} else {
+						//	return Err(Into::<Box<dyn std::error::Error>>::into(std::io::Error::new(std::io::ErrorKind::Other, "Error with processing tool call")));
+						//};
+						let tool_call: &mut openaiapi::ToolCall = ctx.get_tool_call_mut(&tool_call_id)?;
+						println!("tool call id {} tool name {}", tool_call.id, tool_call.function.name);
+						let tool_function_name = tool_call.function.name.clone();
+						// This is a way to modify the ToolCall in the chat, is it not actually
+						// necessary but I want to keep it because it is interesting.
+						let stream_or_malformed = tool_call.function.arguments.chars().nth(0);
+						if let Some(ch) = stream_or_malformed {
+							if (ch == '[') {
+								println!("found a [");
+							} else {
+								println!("found something else");
+								// use the helper to convert this malformed request into an array of
+								// objects... or at least try.
+								let json_array = helpers::concatenated_objects_to_json_array(&tool_call.function.arguments)?;
+								println!("{}", &json_array);
+								//tool_call.function.arguments = json_array;
+							}
 						}
+						let tool_response = dispatcher.dispatch(&tool_call.function.name, &tool_call.function.arguments).await;
+						match tool_response {
+							Ok(ok_resp) => {
+								// The OK response can be sent directly to the model as content
+								println!("OK response: {}", &ok_resp);
+								ctx.add_tool_message("tool", &tool_function_name, &tool_call_id, openaiapi::MessageContent::Simple(ok_resp));
+							},
+							Err(err_resp) => {
+								// The error response should be appropriately encoded to send back to the
+								// model, it should also be reported to the user.
+								eprintln!("Error response: {}", &err_resp);
+								ctx.add_tool_message("tool", &tool_function_name, &tool_call_id, openaiapi::MessageContent::Simple(err_resp));
+							},
+						};
 					}
-					let tool_response = dispatcher.dispatch(&tool_call.function.name, &tool_call.function.arguments).await;
-					match tool_response {
-						Ok(ok_resp) => {
-							// The OK response can be sent directly to the model as content
-							println!("OK response: {}", &ok_resp);
-							ctx.add_tool_message("tool", &tool_function_name, &tool_call_id, openaiapi::MessageContent::Simple(ok_resp));
-						},
-						Err(err_resp) => {
-							// The error response should be appropriately encoded to send back to the
-							// model, it should also be reported to the user.
-							eprintln!("Error response: {}", &err_resp);
-							ctx.add_tool_message("tool", &tool_function_name, &tool_call_id, openaiapi::MessageContent::Simple(err_resp));
-						},
-					};
 				}
 				//let message = ctx.get_last_message();
 				Ok(())

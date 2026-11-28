@@ -6,6 +6,7 @@ use std::path::{Path,PathBuf};
 use serde_json;
 use serde_derive::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::time::Duration;
 use url::Url;
 use reqwest::header::{CONTENT_TYPE,CONTENT_LENGTH,AUTHORIZATION};
@@ -353,19 +354,23 @@ impl ChatContext {
 
 	pub fn get_last_pending_tool_call_id(&self) -> Result<Option<String>, ChatError> {
 		let mut tool_call_id: Option<String> = None;
-		let mut tool_call_ids: Vec<String> = Vec::new();
+		let mut tool_call_ids: VecDeque<String> = VecDeque::new();
 		for message in &self.chat.as_ref().ok_or(ChatError::new(ChatErrorKind::ChatContainsNoMessages, "No Messages"))?.messages {
 			if Option::is_some(&message.tool_calls) {
 				let tool_calls = message.tool_calls.as_ref();
 				for tool_call in tool_calls.ok_or(ChatError::new(ChatErrorKind::Other, "No Tool Calls"))? {
-					tool_call_ids.push(tool_call.id.clone());
+					tool_call_ids.push_back(tool_call.id.clone());
 				}
 			}
 			if Option::is_some(&message.tool_call_id) {
-				tool_call_ids.retain(|s| s != message.tool_call_id.as_ref().unwrap());
+				if (tool_call_ids.front().is_some_and(|x| x == message.tool_call_id.as_ref().unwrap())) {
+					tool_call_ids.pop_front();
+				} else {
+					tool_call_ids.retain(|s| s != message.tool_call_id.as_ref().unwrap());
+				}
 			}
 		}
-		if let Some(last_tool_call_id) = tool_call_ids.first() {
+		if let Some(last_tool_call_id) = tool_call_ids.front() {
 			Ok(Some(last_tool_call_id.to_string()))
 		} else {
 			Ok(None)
