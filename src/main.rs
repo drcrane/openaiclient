@@ -200,14 +200,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	};
 
 
-	//println!("Got chat_id: {} and message: {}", &args.chat_id, &message);
 	println!("Got chat_id: {}", &args.chat_id);
 
-	// Here only one tool call may be added and if more tool calls
-	// are pending then the call_api() function will fail and the
-	// binary may be called again to add more tool call responses
-	// TODO: this needs to be better.
-
+	// This allows us to manually respond to the model if the tool is not implemented natively.
 	// If the name is supplied then the response is from a tool
 	let add_tool_res = match args.name {
 		Some(name) => {
@@ -235,30 +230,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 					// we should execute the tool
 					let mut dispatcher = tools::Dispatcher{ };
 					while let Some(tool_call_id) = ctx.get_last_pending_tool_call_id()? {
-						//let last_tool_call_id = ctx.get_last_pending_tool_call_id()?;
-						//let tool_call_id = if let Some(tool_call_id) = last_tool_call_id {
-						//	tool_call_id
-						//} else {
-						//	return Err(Into::<Box<dyn std::error::Error>>::into(std::io::Error::new(std::io::ErrorKind::Other, "Error with processing tool call")));
-						//};
 						let tool_call: &mut openaiapi::ToolCall = ctx.get_tool_call_mut(&tool_call_id)?;
 						println!("tool call id {} tool name {}", tool_call.id, tool_call.function.name);
 						let tool_function_name = tool_call.function.name.clone();
-						// This is a way to modify the ToolCall in the chat, is it not actually
-						// necessary but I want to keep it because it is interesting.
-						let stream_or_malformed = tool_call.function.arguments.chars().nth(0);
-						if let Some(ch) = stream_or_malformed {
-							if (ch == '[') {
-								println!("found a [");
-							} else {
-								println!("found something else");
-								// use the helper to convert this malformed request into an array of
-								// objects... or at least try.
-								let json_array = helpers::concatenated_objects_to_json_array(&tool_call.function.arguments)?;
-								println!("{}", &json_array);
-								//tool_call.function.arguments = json_array;
-							}
-						}
 						let tool_response = dispatcher.dispatch(&tool_call.function.name, &tool_call.function.arguments).await;
 						match tool_response {
 							Ok(ok_resp) => {
@@ -286,11 +260,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 			Ok(())
 		},
 	};
-
-	//if let Err(e) = add_tool_res {
-	//	eprintln!("operation failed {}", e);
-	//	return Err(e);
-	//}
 
 	let response = if args.no_network { "No network".to_string() } else { ctx.call_api().await? };
 	ctx.save_chat()?;
