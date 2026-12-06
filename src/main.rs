@@ -9,6 +9,7 @@ use std::io::{Read,Write};
 use std::env;
 use serde::ser::StdError;
 use base64::{engine::general_purpose, Engine};
+use std::process::ExitCode;
 
 pub mod helpers;
 mod openaiapi;
@@ -92,8 +93,7 @@ fn make_content_part(message: &str) -> Result<openaiapi::ContentPart, Box<dyn st
 	Ok(res)
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main_internal() -> Result<(), Box<dyn std::error::Error>> {
 	let args = Cli::parse();
 
 	let azure_api_key = env::var("AZURE_API_KEY");
@@ -103,18 +103,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let openaicompat_api_key = env::var("OAICOMPAT_API_KEY");
 	let openaicompat_api_base = env::var("OAICOMPAT_API_BASE");
 	let openaicompat_model_name = env::var("OAICOMPAT_MODEL_NAME");
-
-	let todo_database = env::var("TODO_DATABASE").or_else(|_| {
-		//let home = env::var("HOME")?;
-		if let Ok(homedir) = env::var("HOME") {
-			let new_path = PathBuf::from(homedir).join(".local").join("tododatabase.db");
-			let new_string = new_path.to_string_lossy().into_owned();
-			println!("WARN: Using {}", &new_string);
-			Ok(new_string)
-		} else {
-			Err(Into::<Box<dyn std::error::Error>>::into(std::io::Error::new(std::io::ErrorKind::Other, "Environment variables TODO_DATABASE and HOME missing")))
-		}
-	})?;
 
 	let current_dir = env::current_dir()?;
 	let current_dir_str = current_dir.to_string_lossy();
@@ -162,7 +150,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	if let (Ok(model_name)) = openaicompat_model_name {
 		ctx.set_model_name(&model_name);
 	}
-	ctx.set_pwd(&current_dir_str);
+	ctx.set_cwd(&current_dir_str);
 	ctx.write_req_resp = args.write_req_resp;
 	ctx.load_or_new_chat(&args.chat_id, &args.chat_template)?;
 
@@ -196,75 +184,160 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 			openaiapi::MessageContent::Multi(content_parts)
 		}
 	} else {
-		openaiapi::MessageContent::Simple("".to_string())
+		openaiapi::MessageContent::None()
 	};
 
 
-	println!("Got chat_id: {}", &args.chat_id);
+	println!("Got chat_id: {} running role {}", &args.chat_id, args.role);
 
-	// This allows us to manually respond to the model if the tool is not implemented natively.
-	// If the name is supplied then the response is from a tool
-	let add_tool_res = match args.name {
-		Some(name) => {
-			let tool_call_id = match args.tool_call_id {
-				Some(tool_call_id) => {
-					tool_call_id
-				},
-				None => {
-					if let Some(tool_call_id) = ctx.get_last_pending_tool_call_id()? {
-						tool_call_id
-					} else {
-						return Err(Into::<Box<dyn std::error::Error>>::into(std::io::Error::new(std::io::ErrorKind::Other, "Crikey, no tool_call_id, is there a pending tool call?")));
-					}
-				},
-			};
-			ctx.add_tool_message(&args.role, &name, &tool_call_id, content)
-		},
-		None => if let openaiapi::MessageContent::Simple(text) = &content {
-			if (text != "") {
-				println!("Adding normal message");
-				ctx.add_normal_message(&args.role, content)
-			} else {
-				if args.role == "tool" {
-					// there is no name and the message to be appended is empty
-					// we should execute the tool
-					let mut dispatcher = tools::Dispatcher{ };
-					while let Some(tool_call_id) = ctx.get_last_pending_tool_call_id()? {
-						let tool_call: &mut openaiapi::ToolCall = ctx.get_tool_call_mut(&tool_call_id)?;
-						println!("tool call id {} tool name {}", tool_call.id, tool_call.function.name);
-						let tool_function_name = tool_call.function.name.clone();
-						let tool_response = dispatcher.dispatch(&tool_call.function.name, &tool_call.function.arguments).await;
-						match tool_response {
-							Ok(ok_resp) => {
-								// The OK response can be sent directly to the model as content
-								println!("OK response: {}", &ok_resp);
-								ctx.add_tool_message("tool", &tool_function_name, &tool_call_id, openaiapi::MessageContent::Simple(ok_resp));
-							},
-							Err(err_resp) => {
-								// The error response should be appropriately encoded to send back to the
-								// model, it should also be reported to the user.
-								eprintln!("Error response: {}", &err_resp);
-								ctx.add_tool_message("tool", &tool_function_name, &tool_call_id, openaiapi::MessageContent::Simple(err_resp));
-							},
-						};
-					}
-				}
-				//let message = ctx.get_last_message();
-				Ok(())
-			}
-		} else if let openaiapi::MessageContent::Multi(elements) = &content {
-			println!("Adding normal multi message");
-			ctx.add_normal_message(&args.role, content)
+	// Roles: user, assistant, tool
+
+	// ...
+	// ...
+
+	// See what kind of message the last message was
+	let mut last_message = ctx.get_last_message()?;
+
+	if args.role == "user" {
+		// Attempt to add the message...
+		//if let openaiapi::MessageContent::None() = &content {
+		if matches!(content, openaiapi::MessageContent::None()) {
+			println!("Got None()");
 		} else {
-			println!("going to execute the tool...");
-			Ok(())
+			println!("Role is user and message(s) exist");
+			//ctx.add_normal_message(&args.role, content.clone())?;
+		}
+	}
+
+	//ctx.save_chat()?;
+	//return Ok(());
+
+	// if the last message was posted by assistant then lets see if there are pending tool calls
+	if &last_message.role == "assistant" && matches!(content, openaiapi::MessageContent::None()) {
+		println!("last message was posted by assistant");
+		// are there any pending tool calls
+		let mut pending_tool_calls = last_message.tool_calls.is_some();
+		if pending_tool_calls {
+			if let Some(tool_calls) = &last_message.tool_calls && tool_calls.len() == 0 {
+				pending_tool_calls = false;
+			}
+		}
+		if pending_tool_calls == false {
+			println!("the last message was from the assistant and it does not want to call tools... your turn!");
+			return Err(Into::<Box<dyn std::error::Error>>::into(std::io::Error::new(std::io::ErrorKind::Other, "There are no pending tool calls")));
+		}
+	}
+
+	if args.role == "tool" && ctx.get_last_pending_tool_call_id()?.is_none() {
+		eprintln!("there are no pending tool calls");
+		return Err(Into::<Box<dyn std::error::Error>>::into(std::io::Error::new(std::io::ErrorKind::Other, "There are no pending tool calls")));
+	}
+
+	if let Some(tool_call_id) = ctx.get_last_pending_tool_call_id()? {
+		println!("Tool call is pending...");
+		let mut tool_call = ctx.get_tool_call_mut(&tool_call_id)?;
+		println!("Got tool call: {}", &tool_call.id);
+
+		// the user is allowed to fill in the tool call
+		if args.role == "tool" {
+			if let Some(function_name) = args.name && function_name != tool_call.function.name {
+				return Err(Into::<Box<dyn std::error::Error>>::into(std::io::Error::new(std::io::ErrorKind::Other, "Function name mismatch")));
+			}
+			let tool_function_name = tool_call.function.name.clone();
+			if let openaiapi::MessageContent::Multi(multi) = &content {
+				//ctx.add_normal_message(&args.role, content)?
+				ctx.add_tool_message("tool", &tool_function_name, &tool_call_id, content)?
+			} else
+			if let openaiapi::MessageContent::Simple(text) = &content {
+				//ctx.add_normal_message(&args.role, content)?
+				ctx.add_tool_message("tool", &tool_function_name, &tool_call_id, content)?
+			} else {
+				let mut dispatcher = tools::Dispatcher{ };
+				println!("tool call id {} tool name {}", tool_call.id, tool_call.function.name);
+				let tool_response = dispatcher.dispatch(&tool_call.function.name, &tool_call.function.arguments).await;
+				match tool_response {
+					Ok(ok_resp) => {
+						// The OK response can be sent directly to the model as content
+						println!("OK response: {}", &ok_resp);
+						ctx.add_tool_message("tool", &tool_function_name, &tool_call_id, openaiapi::MessageContent::Simple(ok_resp));
+					},
+					Err(err_resp) => {
+						// The error response should be appropriately encoded to send back to the
+						// model, it should also be reported to the user.
+						eprintln!("Error response: {}", &err_resp);
+						ctx.add_tool_message("tool", &tool_function_name, &tool_call_id, openaiapi::MessageContent::Simple(err_resp));
+					},
+				};
+			}
+		} else {
+			eprintln!("function is pending but you have not provided the results... also if you want the harness to do it you must provide --role tool");
+			return Err(Into::<Box<dyn std::error::Error>>::into(std::io::Error::new(std::io::ErrorKind::Other, "Error tool call pending")));
+		}
+	} else {
+		if args.role == "user" {
+			if matches!(content, openaiapi::MessageContent::None()) == false {
+				ctx.add_normal_message(&args.role, content);
+			}
+		}
+		let response = if args.no_network { "No network".to_string() } else { ctx.call_api().await? };
+		println!("{}", response);
+	}
+
+	ctx.save_chat()?;
+
+	let last_message = ctx.get_last_message_mut()?;
+	if last_message.role == "assistant" {
+		if let Some(tool_calls) = &last_message.tool_calls {
+			if tool_calls.len() > 0 {
+				return Err(Into::<Box<dyn std::error::Error>>::into(openaiapi::ChatError::new(openaiapi::ChatErrorKind::ToolCallPending, "Tool call added")))
+			}
+		}
+	} else if last_message.role == "tool" {
+		return Err(Box::new(openaiapi::ChatError::new(openaiapi::ChatErrorKind::ToolCallCompleted, "Tool call completed")))
+	} else {
+		if let Some(tool_call_id) = ctx.get_last_pending_tool_call_id()? {
+			return Err(Box::new(openaiapi::ChatError::new(openaiapi::ChatErrorKind::ToolCallPending, "Tool call pending")))
+		}
+	}
+	Ok(())
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+	let res = main_internal();
+	match res.await {
+		Ok(ok_resp) => {
+			return ExitCode::from(0);
+		},
+		Err(err_resp) => {
+			if let Some(io_err) = err_resp.downcast_ref::<std::io::Error>() {
+				eprintln!("{}", io_err.to_string());
+			} else
+			if let Some(chat_err) = err_resp.downcast_ref::<openaiapi::ChatError>() {
+				match chat_err.kind {
+					openaiapi::ChatErrorKind::ToolCallCompleted => {
+						return ExitCode::from(1);
+					},
+					openaiapi::ChatErrorKind::ToolCallPending => {
+						return ExitCode::from(2);
+					},
+					openaiapi::ChatErrorKind::Other => {
+						eprintln!("ChatErrorKind::Other {}", chat_err.message);
+					},
+					openaiapi::ChatErrorKind::LastMessageFromAssistant => {
+						eprintln!("ChatErrorKind::LastMessageFromAssistant {}", chat_err.message);
+					},
+					_ => {
+						eprintln!("ChatErrorKind::? {}", chat_err.message);
+					},
+				}
+			} else {
+				eprintln!("Unknown error: {}", err_resp.to_string());
+			}
+			return ExitCode::from(127);
 		},
 	};
-
-	let response = if args.no_network { "No network".to_string() } else { ctx.call_api().await? };
-	ctx.save_chat()?;
-	println!("{}", response);
-	Ok(())
+	return ExitCode::from(127);
 }
 
 async fn get_information(url_str: &str) -> Result<(), Box<dyn std::error::Error>> {

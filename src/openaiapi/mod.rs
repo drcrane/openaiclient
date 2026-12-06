@@ -23,6 +23,8 @@ pub enum ChatErrorKind {
 	SystemPromptNotFound,
 	LastToolCallIdNotFound,
 	LastMessageFromAssistant,
+	ToolCallCompleted,
+	ToolCallPending,
 	Other,
 }
 
@@ -122,11 +124,12 @@ impl Message {
 	}
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum MessageContent {
 	Simple(String),
 	Multi(Vec<ContentPart>),
+	None(),
 }
 
 impl From<&str> for MessageContent {
@@ -141,7 +144,7 @@ impl From<&std::string::String> for MessageContent {
 	}
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type")] //, rename_all = "lowercase")]
 pub enum ContentPart {
 	#[serde(rename = "text")]
@@ -154,7 +157,7 @@ pub enum ContentPart {
 	},
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImageUrlContent {
 	pub url: String,
 }
@@ -215,7 +218,7 @@ pub struct ChatContext {
 	api_key: String,
 	post_url: url::Url,
 	dirty: bool,
-	pwd: String,
+	cwd: String,
 	pub write_req_resp: bool,
 	model_name: Option<String>,
 }
@@ -230,7 +233,7 @@ impl ChatContext {
 			api_key: api_key,
 			post_url: url::Url::parse(&post_url)?,
 			dirty: true,
-			pwd: "".to_string(),
+			cwd: "".to_string(),
 			write_req_resp: false,
 			model_name: None,
 		})
@@ -250,7 +253,7 @@ impl ChatContext {
 				// %a = Short form Day of Week (Sun, Mon, etc) %b short form Month %d day of month
 				let current_date = Local::now().format("%a %Y %b %d").to_string();
 				let os_platform = "linux";
-				template_processor.add_replacement("PWD".to_string(), self.pwd.to_string());
+				template_processor.add_replacement("PWD".to_string(), self.cwd.to_string());
 				template_processor.add_replacement("LONG_FORM_DATE_YMD".to_string(), current_date);
 				template_processor.add_replacement("PLATFORM".to_string(), os_platform.to_string());
 				let system_prompt_ = template_processor.process_template(system_prompt);
@@ -263,8 +266,8 @@ impl ChatContext {
 		}
 	}
 
-	pub fn set_pwd(&mut self, pwd: &str) -> Result<(), Box<dyn std::error::Error>> {
-		self.pwd = pwd.to_string();
+	pub fn set_cwd(&mut self, pwd: &str) -> Result<(), Box<dyn std::error::Error>> {
+		self.cwd = pwd.to_string();
 		Ok(())
 	}
 
@@ -352,14 +355,29 @@ impl ChatContext {
 		}
 	}
 
+	pub fn get_last_message_mut(&mut self) -> Result<&mut Message, Box<dyn std::error::Error>> {
+		match self.chat.as_mut() {
+			Some(chat) => {
+				if let Some(message) = chat.messages.last_mut() {
+					Ok(message)
+				} else {
+					Err(Box::new(ChatError::new(ChatErrorKind::ChatContainsNoMessages, "No messages in loaded chat")))
+				}
+			},
+			None => Err(Box::new(std::io::Error::new(std::io::ErrorKind::Other, "No chat currently loaded"))),
+		}
+	}
+
 	pub fn get_last_pending_tool_call_id(&self) -> Result<Option<String>, ChatError> {
 		let mut tool_call_id: Option<String> = None;
 		let mut tool_call_ids: VecDeque<String> = VecDeque::new();
 		for message in &self.chat.as_ref().ok_or(ChatError::new(ChatErrorKind::ChatContainsNoMessages, "No Messages"))?.messages {
 			if Option::is_some(&message.tool_calls) {
 				let tool_calls = message.tool_calls.as_ref();
-				for tool_call in tool_calls.ok_or(ChatError::new(ChatErrorKind::Other, "No Tool Calls"))? {
-					tool_call_ids.push_back(tool_call.id.clone());
+				if let Some(tool_call_list) = tool_calls {
+					for tool_call in tool_call_list {
+						tool_call_ids.push_back(tool_call.id.clone());
+					}
 				}
 			}
 			if Option::is_some(&message.tool_call_id) {
@@ -374,7 +392,6 @@ impl ChatContext {
 			Ok(Some(last_tool_call_id.to_string()))
 		} else {
 			Ok(None)
-			//Err(ChatError::new(ChatErrorKind::LastToolCallIdNotFound, "No Last Tool Call ID Found"))
 		}
 	}
 
@@ -405,7 +422,6 @@ impl ChatContext {
 				return Err(Box::new(ChatError::new(ChatErrorKind::Other, "Last message was from same role")));
 			}
 		}
-		//messages.push(Message::normal(role.to_string(), message.into()));
 		messages.push(Message::normal(role.to_string(), message));
 		self.dirty = true;
 		Ok(())
@@ -464,7 +480,7 @@ impl ChatContext {
 		if self.write_req_resp {
 			fs::write("last_request.json", &serialised)?;
 		}
-		if self.get_last_message()?.role == "assistant" {
+		if self.get_last_message_mut()?.role == "assistant" {
 			return Err(Box::new(ChatError::new(ChatErrorKind::LastMessageFromAssistant, "Last message was from the assistant")));
 		}
 		if let Err(err) = self.get_last_pending_tool_call_id() {

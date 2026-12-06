@@ -80,7 +80,8 @@ fn main() -> Result<(), io::Error> {
 	//} else {
 	//	create_accept_function(dir)?
 	//};
-    let accept = make_gitaccept_matcher(&fs::read_to_string(".gitignore")?);
+	let ignore_spec = fs::read_to_string(".gitignore")?;
+    let accept = make_gitaccept_matcher(&ignore_spec);
 	let files = helpers::list_files(dir, &accept, 2)?;
 	for file in files {
 		match file.strip_prefix(dir) {

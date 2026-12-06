@@ -3,7 +3,7 @@
 "model":"",
 
 "messages":[
-{"role":"system","content":""}
+{"role":"system","content":"You are a helpful AI assistant."}
 ],
 "tools":[
 
@@ -15,7 +15,7 @@
 		"parameters":{
 			"type":"object",
 			"properties":{
-				"path":{"description":"The absolute path to the file or directory to read","type":"string"},
+				"path":{"description":"The path to the file or directory to read","type":"string"},
 				"offset":{"description":"The line number to start reading from (1-indexed)","type":"integer","minimum":0,"maximum":9007199254740991},
 				"limit":{"description":"The maximum number of lines to read (defaults to 2000)","type":"integer","minimum":0,"maximum":9007199254740991},
 				"add_loc":{"description":"Prefix each line with a line number for easy reference","type":"boolean"}

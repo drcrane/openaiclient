@@ -25,4 +25,5 @@ Scripts:
 See also the `sse_client.c` programme that uses cURL to perform the same
 function after posting the file provided as a command line argument.
 
-
+...oh, I suppose you already guessed but the chat files are in the correct
+format and may be passed to `/apply-template` (see `apply-template.sh`).
