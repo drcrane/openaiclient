@@ -293,6 +293,9 @@ async fn main_internal() -> Result<(), Box<dyn std::error::Error>> {
 			}
 		}
 	} else if last_message.role == "tool" {
+		if let Some(tool_call_id) = ctx.get_last_pending_tool_call_id()? {
+			return Err(Box::new(openaiapi::ChatError::new(openaiapi::ChatErrorKind::ToolCallPending, "Tool call pending")))
+		}
 		return Err(Box::new(openaiapi::ChatError::new(openaiapi::ChatErrorKind::ToolCallCompleted, "Tool call completed")))
 	} else {
 		if let Some(tool_call_id) = ctx.get_last_pending_tool_call_id()? {

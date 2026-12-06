@@ -21,6 +21,34 @@ Build release version:
 
     cargo build --profile=release
 
+## Tool Calling
+
+Beginning query:
+
+    Please read the contents of `test1.txt` and `test2.txt`. If they both
+    exist and contain some text then say `1` if there were any problems then
+    respond with `-1`.
+
+The call should terminate after the model requests that some tools be called
+(in most cases two calls should be made at the same time, Qwen 3.8 27B does).
+The call should terminate with 2 / ToolCallPending.
+
+    openaiclient 0099 @above_text.txt
+
+Since there are two tool calls the next run will execute first call.
+
+If the return code is `2` there is a pending tool call and so to let the
+harness execute whatever the call is:
+
+    openaiclient 0099 --role tool
+
+If the return code is `1` then the tool call was executed and there are no
+further tool calls pending. The harness may be executed with no arguments:
+
+    openaiclient 0099
+
+The looping control programme will hopefully make this easier.
+
 ## Talking to AI with Client
 
 Each message is sent to OpenAI instance in a JSON object (see the
