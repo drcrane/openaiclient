@@ -135,7 +135,7 @@ pub fn make_gitignore_matcher(gitignore_contents: &str,) -> impl Fn(&Path) -> bo
 	}
 }
 
-pub fn make_gitaccept_matcher(gitignore_contents: &str,) -> impl Fn(&Path) -> Option<PathBuf> {
+pub fn make_gitaccept_matcher(gitignore_contents: &str,) -> impl Fn(&Path) -> Option<PathBuf> + use<> {
 	let mut builder = GitignoreBuilder::new("");
 
 	for line in gitignore_contents.lines() {

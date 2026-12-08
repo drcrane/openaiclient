@@ -3,8 +3,11 @@
 
 use std::io;
 use serde_derive::{Deserialize, Serialize};
-use crate::helpers::{self, EditReplacementLine};
+use crate::helpers::{self, EditReplacementLine, make_gitignore_matcher, make_gitaccept_matcher};
 use std::fs;
+use std::path::{Path, PathBuf};
+use regex::Regex;
+//use helpers::make_gitaccept_matcher;
 
 #[derive(Deserialize,Serialize)]
 pub struct WriteArgs {
@@ -58,16 +61,73 @@ impl EditArgs {
 pub struct FileTool;
 
 impl FileTool {
+	fn read_gitignore(dir: &Path) -> Result<Vec<Regex>, io::Error> {
+		let gitignore_path = dir.join(".gitignore");
+		if !gitignore_path.exists() {
+			return Ok(Vec::new());
+		}
+		let contents = fs::read_to_string(gitignore_path)?;
+		let mut patterns = Vec::new();
+		for line in contents.lines() {
+			if !line.starts_with('#') && !line.trim().is_empty() {
+				let pattern = Regex::new(&format!("^{}$", line.trim())).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Invalid regex pattern"))?;
+				patterns.push(pattern);
+			}
+		}
+		Ok(patterns)
+	}
+
+	fn create_accept_function(dir: &Path) -> Result<impl Fn(&Path) -> Option<PathBuf>, io::Error> {
+		Ok(|path: &Path| {
+			match fs::metadata(&path) {
+				Ok(metadata) => {
+					if metadata.is_dir() {
+						None
+					} else {
+						Some(PathBuf::from(path))
+					}
+				},
+				Err(_) => {
+					None
+				},
+			}
+		})
+	}
+
 	pub fn read(args: ReadArgs) -> Result<String, String> {
 		let offset: usize = args.offset.try_into().map_err(|e| "Cannot convert offset into usize".to_string())?;
 		let limit: usize = args.limit.try_into().map_err(|e| "Cannot convert limit into usize".to_string())?;
 		let add_loc: bool = args.add_loc.try_into().map_err(|e| "Cannot convert addLoc to bool".to_string())?;
 		let file_contents = helpers::read_file(&args.path, offset, limit, 500, add_loc);
-		if let Ok(content) = file_contents {
-			let result = format!("<path>{}</path>\n<content>\n{}</content>\n", &args.path, &content);
-			Ok(result)
-		} else {
-			file_contents
+		match file_contents {
+			Ok(content) => {
+				let result = format!("<path>{}</path>\n<content>\n{}</content>\n", &args.path, &content);
+				Ok(result)
+			},
+			Err(err) => {
+				let ignore_spec = fs::read_to_string(".gitignore");
+				let accept = match ignore_spec {
+					Ok(spec) => {
+						make_gitaccept_matcher(&spec)
+					},
+					Err(err) => {
+						make_gitaccept_matcher("")
+					},
+				};
+				let mut file_list: String = "".to_string();
+				let dir = Path::new(&args.path);
+				let files = helpers::list_files(dir, &accept, 2).unwrap();
+				for file in files {
+					match file.strip_prefix(dir) {
+						Ok(remaining_path) => {
+							file_list = file_list + &remaining_path.display().to_string() + "\n";
+						},
+						Err(err) => {
+						}
+					}
+				}
+				Ok(String::new() + "<directory>" + &args.path + "</directory>\n<files>\n" + &file_list + "</files>")
+			},
 		}
 	}
 
