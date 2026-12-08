@@ -105,10 +105,15 @@ impl FileTool {
 				Ok(result)
 			},
 			Err(err) => {
-				let ignore_spec = fs::read_to_string(".gitignore");
+				let mut ignore_path = PathBuf::new();
+				ignore_path.push(&args.path);
+				ignore_path.push(".gitignore");
+				let ignore_spec = fs::read_to_string(ignore_path);
 				let accept = match ignore_spec {
 					Ok(spec) => {
-						make_gitaccept_matcher(&spec)
+						let mut spec_ = spec.to_string();
+						spec_ += ".git/\n";
+						make_gitaccept_matcher(&spec_)
 					},
 					Err(err) => {
 						make_gitaccept_matcher("")
@@ -120,7 +125,11 @@ impl FileTool {
 				for file in files {
 					match file.strip_prefix(dir) {
 						Ok(remaining_path) => {
-							file_list = file_list + &remaining_path.display().to_string() + "\n";
+							if file.is_dir() {
+								file_list = file_list + &remaining_path.display().to_string() + "/\n";
+							} else {
+								file_list = file_list + &remaining_path.display().to_string() + "\n";
+							}
 						},
 						Err(err) => {
 						}

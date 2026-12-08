@@ -80,13 +80,18 @@ fn main() -> Result<(), io::Error> {
 	//} else {
 	//	create_accept_function(dir)?
 	//};
-	let ignore_spec = fs::read_to_string(".gitignore")?;
+	let mut ignore_spec = fs::read_to_string(".gitignore")?;
+	ignore_spec = ignore_spec + ".git/\n";
     let accept = make_gitaccept_matcher(&ignore_spec);
 	let files = helpers::list_files(dir, &accept, 2)?;
 	for file in files {
 		match file.strip_prefix(dir) {
 			Ok(remaining_path) => {
-				println!("{}", remaining_path.display());
+				if file.is_dir() {
+					println!("{}/", remaining_path.display());
+				} else {
+					println!("{}", remaining_path.display());
+				}
 			},
 			Err(err) => {
 				//println!("Error: {}", err);

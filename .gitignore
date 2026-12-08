@@ -1,5 +1,6 @@
 target/
 build/
 chats/
+.cache/
 Cargo.lock
 env*

@@ -107,11 +107,11 @@ pub fn list_files<F>(dir: &Path, mut accept: F, depth: usize) -> Result<Vec<Path
 			let path = curr_entry.path();
 			let file_type = curr_entry.file_type()?;
 			if current_depth < depth {
-				if file_type.is_dir() {
-					stack.push((path.clone(), current_depth + 1));
-				}
 				if let Some(result_path) = accept(&path) {
-					files_list.push(result_path)
+					files_list.push(result_path);
+					if file_type.is_dir() {
+						stack.push((path.clone(), current_depth + 1));
+					}
 				}
 			}
 		}
@@ -145,9 +145,7 @@ pub fn make_gitaccept_matcher(gitignore_contents: &str,) -> impl Fn(&Path) -> Op
 	let gitignore = builder.build().unwrap();
 
 	move |path: &Path| -> Option<PathBuf> {
-		if !gitignore
-			.matched(path, path.is_dir())
-			.is_ignore() {
+		if !gitignore.matched(path, path.is_dir()).is_ignore() {
 			Some(PathBuf::from(path))
 		} else {
 			None
