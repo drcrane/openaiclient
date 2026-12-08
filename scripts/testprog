@@ -1,0 +1,7 @@
+#!/bin/sh
+echo "ARGS: $@"
+if [ -f /tmp/runcount ]; then
+	exit 0
+fi
+touch /tmp/runcount
+exit ${TEST_EXIT:-0}

@@ -7,11 +7,13 @@ At present it does not do much with *function calls* it will
 allow a conversation between a user and the AI whilst maintaining
 context in a very simple manner.
 
-## Running Tests
+## Getting Started
 
-    cargo test -- --test-threads=1 --nocapture
+These tests worked quite well with Qwen 3.8 27B, Gemma 4 12B and
+Inkling-2-Mini. All these models have the ability to call tools and in the
+case of Qwen does not hesitate to call them in parallel.
 
-## To Compile
+## Compiling
 
 Missing dependencies will be downloaded by cargo.
 
@@ -21,7 +23,34 @@ Build release version:
 
     cargo build --profile=release
 
-## Tool Calling
+## Configuring
+
+Most OpenAI compatible API endpoints should work well with this programme.
+Azure seems to have some specific requirements but the last time I checked
+was some time ago. If possible an instance of `llama.cpp` (local or remote)
+should be configured:
+
+```sh
+export AZURE_API_KEY=
+export AZURE_API_BASE=
+export AZURE_API_VERSION=
+```
+
+Or:
+
+```sh
+export OAICOMPAT_API_KEY=
+export OAICOMPAT_API_BASE=
+export OAICOMPAT_MODEL_NAME=
+```
+
+***IMPORTANT***: `OAICOMPAT_MODEL_NAME` will be overridden by
+the value of `model` in the `chat.json` file.
+
+## Typical Workflow
+
+Here is a typical workflow with a sufficiently capable model. It is intended
+to perform some simple tasks related to reading files to answer the question.
 
 Beginning query:
 
@@ -29,8 +58,7 @@ Beginning query:
     exist and contain some text then say `1` if there were any problems then
     respond with `-1`.
 
-The call should terminate after the model requests that some tools be called
-(in most cases two calls should be made at the same time, Qwen 3.8 27B does).
+The call should terminate after the model requests that some tools be called.
 The call should terminate with 2 / ToolCallPending.
 
     openaiclient 0099 @above_text.txt
@@ -49,30 +77,14 @@ further tool calls pending. The harness may be executed with no arguments:
 
 The looping control programme will hopefully make this easier.
 
+## Running Tests
+
+    cargo test -- --test-threads=1 --nocapture
+
 ## Talking to AI with Client
 
 Each message is sent to OpenAI instance in a JSON object (see the
 API documentation or the testing interface).
-
-The application requires valid Azure authentication, these are
-provided in environment variables:
-
-```sh
-export AZURE_API_KEY=
-export AZURE_API_BASE=
-export AZURE_API_VERSION=
-```
-
-Or:
-
-```sh
-export OAICOMPAT_API_KEY=
-export OAICOMPAT_API_BASE=
-export OAICOMPAT_MODEL_NAME=
-```
-
-***IMPORTANT***: `OAICOMPAT_MODEL_NAME` will be overridden by
-the value of `model` in the `chat.json` file.
 
 The history of the chat (to maintain context during a
 conversation with the AI agent) is stored in a JSON file
@@ -180,6 +192,14 @@ detail.
     tooltester edit '{"path":"test.txt","oldString":"project is not going","newString":"project is going","replaceAll":false}'
     tooltester read '{"path":"test.txt","offset":1,"limit":100}'
     tooltester write '{"path":"test1.txt","content":"content1\n"}{"path":"test2.txt","content":"content2\n"}'
+
+## Using a Multi-Modal Model
+
+This is a fancy way of saying that the model can be provided with an image
+and then do stuff with it. For this example the `Qwen3.6 Q8_0` model is used
+and the prompt asks the model to identify various things in the image.
+
+    openaiclient 0024 @testdata/LLM_MM_TEST_1.jpg "Describe the contents of this picture?"
 
 ## TODO List
 

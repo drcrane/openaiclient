@@ -1,3 +1,8 @@
+*
+!*.*
+!*/
+last_request.json
+last_response.json
 target/
 build/
 chats/

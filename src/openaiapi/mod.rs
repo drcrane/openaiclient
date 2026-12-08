@@ -519,7 +519,7 @@ impl ChatContext {
 		if let Some(file) = response_file.as_mut() {
 			file.write(&first_chunk_bytes);
 		}
-		while let Some(chunk) = Self::next_chunk_with_timeout(&mut stream, Duration::from_secs(30)).await? {
+		while let Some(chunk) = Self::next_chunk_with_timeout(&mut stream, Duration::from_secs(60 * 10)).await? {
 			//let chunk = chunk?;
 			std::io::stdout().flush().unwrap();
 			if let Some(file) = response_file.as_mut() {
@@ -538,7 +538,7 @@ impl ChatContext {
 				//let text = String::from_utf8_lossy(&line);
 				if text.len() == 0 {
 					//println!("----");
-				} else {
+				} else if text.len() > 6 {
 					//println!("{}: {}", ctr, &text);
 					let line = &text[6..];
 					if let Ok(json_value) = serde_json::from_str::<serde_json::Value>(line) {
@@ -576,6 +576,8 @@ impl ChatContext {
 							}
 						}
 					}
+				} else {
+					eprintln!("Error response from model: {}", text);
 				}
 				ctr = ctr + 1;
 				if text.len() == 0 {
